@@ -1,0 +1,33 @@
+# Hermes-Dev H5, REPORT-ONLY (operator, 2026-11-30; CLAUDE.md non-negotiable 5: agents never merge PRs).
+# Lists which of Hermes-Dev's open PRs qualify for the operator to merge, in the run summary. It NEVER merges:
+# the script has no merge command and this token is READ-ONLY. It never checks out or runs PR code: it checks out
+# the DEFAULT branch and judges PRs through the API. The rules are in .github/scripts/hermes-merge-report.sh.
+name: Hermes merge report
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+  schedule:
+    - cron: "17,47 * * * *"
+  workflow_dispatch:
+permissions:
+  contents: read
+  pull-requests: read
+  checks: read
+concurrency:
+  group: hermes-merge-report
+  cancel-in-progress: true
+jobs:
+  report:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5.1.0, as redblue.yml
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+      - name: Report which Hermes-Dev PRs qualify (never merges)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HERMES_PR_ACCOUNT: wholefoo-lab
+        run: bash .github/scripts/hermes-merge-report.sh
