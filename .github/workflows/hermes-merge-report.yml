@@ -29,5 +29,6 @@ jobs:
       - name: Report which Hermes-Dev PRs qualify (never merges)
         env:
           GH_TOKEN: ${{ github.token }}
-          HERMES_PR_ACCOUNT: wholefoo-lab
+          HERMES_PR_ACCOUNT: wholefoo-bot
+          HERMES_PR_FORK_OWNER: wholefoo-lab
         run: bash .github/scripts/hermes-merge-report.sh

@@ -6,7 +6,8 @@
 # QUALIFY for the operator to merge, and why each other one does not. Run by .github/workflows/hermes-merge-report.yml
 # from the DEFAULT BRANCH, never from a PR; it reads PRs through the API only and never checks out or runs PR code.
 # A PR QUALIFIES only when ALL hold:
-#   - opened by $HERMES_PR_ACCOUNT (wholefoo-lab) from its fork, branch hermes/*, into the default branch;
+#   - opened by the bot user $HERMES_PR_ACCOUNT (wholefoo-bot) from a fork owned by $HERMES_PR_FORK_OWNER
+#     (the wholefoo-lab organization), branch hermes/*, into the default branch;
 #   - not a draft, no `hold` label, GitHub reports it MERGEABLE;
 #   - every check the RULESET requires on the default branch (read from GitHub, the one source of truth) has a
 #     successful run on the PR's head commit, from the app the ruleset names;
@@ -18,7 +19,9 @@
 set -euo pipefail
 
 REPO=${GITHUB_REPOSITORY:?GITHUB_REPOSITORY is required}
-ACCOUNT=${HERMES_PR_ACCOUNT:-wholefoo-lab}
+ACCOUNT=${HERMES_PR_ACCOUNT:-wholefoo-bot}      # the bot USER that opens the PRs (it cannot merge)
+FORK_OWNER=${HERMES_PR_FORK_OWNER:-wholefoo-lab}  # the ORGANIZATION that owns the forks the PRs come from
+[ "$ACCOUNT" != "$FORK_OWNER" ] || { echo "HERMES_PR_ACCOUNT must not equal HERMES_PR_FORK_OWNER ($ACCOUNT)" >&2; exit 1; }
 MAX_FILES=${HERMES_MERGE_MAX_FILES:-20}
 MAX_LINES=${HERMES_MERGE_MAX_LINES:-400}
 SUMMARY=${GITHUB_STEP_SUMMARY:-/dev/null}
@@ -40,7 +43,7 @@ fi
 say "Required on $BASE (from the ruleset): $(jq -r '[.[].context] | join(", ")' <<< "$REQUIRED")"
 
 PRS=$(gh pr list -R "$REPO" --state open --author "$ACCOUNT" --limit 50 \
-  --json number,title,headRefName,headRefOid,headRepositoryOwner,isCrossRepository,isDraft,labels,mergeable,baseRefName,changedFiles,additions,deletions)
+  --json number,title,author,headRefName,headRefOid,headRepositoryOwner,isCrossRepository,isDraft,labels,mergeable,baseRefName,changedFiles,additions,deletions)
 n=$(jq 'length' <<< "$PRS")
 [ "$n" -gt 0 ] || { say "No open PRs from $ACCOUNT."; exit 0; }
 
@@ -50,7 +53,9 @@ n=$(jq 'length' <<< "$PRS")
 verdict() {
   local pr="$1" num sha
   num=$(jq -r '.number' <<< "$pr"); sha=$(jq -r '.headRefOid' <<< "$pr")
-  [ "$(jq -r '.headRepositoryOwner.login' <<< "$pr")" = "$ACCOUNT" ] && [ "$(jq -r '.isCrossRepository' <<< "$pr")" = true ] || { echo "not from $ACCOUNT's fork"; return; }
+  # --author already filtered the list; check again here so a wrong author can never reach "OK".
+  [ "$(jq -r '.author.login' <<< "$pr")" = "$ACCOUNT" ] || { echo "not opened by $ACCOUNT"; return; }
+  [ "$(jq -r '.headRepositoryOwner.login' <<< "$pr")" = "$FORK_OWNER" ] && [ "$(jq -r '.isCrossRepository' <<< "$pr")" = true ] || { echo "not from $FORK_OWNER's fork"; return; }
   [[ "$(jq -r '.headRefName' <<< "$pr")" == hermes/* ]] || { echo "branch is not hermes/*"; return; }
   [ "$(jq -r '.baseRefName' <<< "$pr")" = "$BASE" ] || { echo "not into $BASE"; return; }
   [ "$(jq -r '.isDraft' <<< "$pr")" = false ] || { echo "draft"; return; }

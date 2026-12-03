@@ -71,6 +71,7 @@ def pr(num=7, **over):
     base = {
         "number": num, "title": f"hermes: change {num}", "headRefName": "hermes/20261130-x",
         "headRefOid": SHA, "headRepositoryOwner": {"login": "wholefoo-lab"},
+        "author": {"login": "wholefoo-bot"},
         "isCrossRepository": True, "isDraft": False, "labels": [], "mergeable": "MERGEABLE",
         "baseRefName": "main", "changedFiles": 2, "additions": 30, "deletions": 5,
     }
@@ -111,6 +112,7 @@ def run(tmp_path, *, prs, files=None, runs=None, rule_set=None, mode="", fail=()
     r = subprocess.run(["bash", str(SCRIPT)], env=env, capture_output=True, text=True, timeout=60)
     calls = [json.loads(line) for line in log.read_text().splitlines() if line.strip()]
     merges = [c for c in calls if c[:2] == ["pr", "merge"]]
+    run.calls = calls
     return r, merges
 
 
@@ -153,6 +155,9 @@ def test_moving_a_test_away_counts_as_touching_it(tmp_path):
 @pytest.mark.parametrize("over,reason", [
     ({"headRepositoryOwner": {"login": "someone"}}, "not from wholefoo-lab's fork"),
     ({"isCrossRepository": False}, "not from wholefoo-lab's fork"),
+    ({"author": {"login": "wholefoo"}}, "not opened by wholefoo-bot"),
+    ({"author": {"login": "wholefoo-lab"}}, "not opened by wholefoo-bot"),
+    ({"headRepositoryOwner": {"login": "wholefoo-bot"}}, "not from wholefoo-lab's fork"),
     ({"headRefName": "feature/x"}, "branch is not hermes/*"),
     ({"baseRefName": "release"}, "not into main"),
     ({"isDraft": True}, "draft"),
@@ -234,3 +239,16 @@ def test_it_cannot_merge_at_all():
     code = [ln for ln in SCRIPT.read_text().splitlines() if not ln.lstrip().startswith("#")]
     calls = [ln for ln in code if "gh pr merge" in ln and not ln.lstrip().startswith("say ")]
     assert calls == [], calls
+
+
+def test_the_list_asks_github_for_the_bot_s_prs(tmp_path):
+    r, _ = run(tmp_path, prs=[pr()])
+    lists = [c for c in run.calls if c[:2] == ["pr", "list"]]
+    assert lists and all(c[c.index("--author") + 1] == "wholefoo-bot" for c in lists), lists
+
+
+def test_the_bot_and_the_fork_owner_must_differ(tmp_path, monkeypatch):
+    monkeypatch.setenv("HERMES_PR_ACCOUNT", "wholefoo-lab")
+    r, merges = run(tmp_path, prs=[pr(author={"login": "wholefoo-lab"})])
+    assert r.returncode != 0 and merges == [] and "QUALIFIES" not in r.stdout
+    assert "must not equal" in r.stderr
